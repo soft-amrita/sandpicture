@@ -1,0 +1,1192 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>サンドピクチャー — Sand Picture</title>
+<style>
+  html,body{margin:0;height:100%;}
+  body{
+    background:radial-gradient(1200px 800px at 50% 15%, #39414f, #21252d 72%);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+    color:#cfd6e0;gap:12px;padding:14px;box-sizing:border-box;user-select:none;
+  }
+  h1{font-size:15px;font-weight:600;letter-spacing:.35em;margin:0;color:#9aa4b4;}
+  .scene{perspective:1400px;}
+  .frame{
+    padding:16px;border-radius:9px;
+    background:
+      linear-gradient(135deg, rgba(255,255,255,.12), rgba(0,0,0,.28)),
+      repeating-linear-gradient(92deg,#6b4a2b 0 7px,#5d3f24 7px 13px,#715031 13px 22px);
+    box-shadow:0 26px 60px rgba(0,0,0,.55),
+      inset 0 2px 3px rgba(255,255,255,.28),
+      inset 0 -3px 6px rgba(0,0,0,.42);
+    transition:transform .95s cubic-bezier(.55,.06,.28,1);
+    transform:rotate(var(--tilt,0deg));
+  }
+  .frame.flipping{transform:rotate(calc(var(--tilt,0deg) + 180deg));}
+  .frame.notrans{transition:none;}
+  .frame.circle{border-radius:50%;padding:18px;}
+  .glass{
+    position:relative;border-radius:3px;overflow:hidden;line-height:0;
+    box-shadow:inset 0 0 22px rgba(15,25,38,.32), inset 0 0 3px rgba(0,0,0,.55);
+  }
+  .frame.circle .glass{border-radius:50%;}
+  canvas{image-rendering:pixelated;cursor:crosshair;}
+  .glare{
+    position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(112deg,
+      rgba(255,255,255,.22) 0%, rgba(255,255,255,.06) 16%,
+      rgba(255,255,255,0) 30%, rgba(255,255,255,0) 76%,
+      rgba(255,255,255,.09) 100%);
+  }
+  .controls{
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+    gap:8px 10px;background:rgba(12,15,20,.55);border:1px solid rgba(255,255,255,.08);
+    border-radius:12px;padding:10px 16px;backdrop-filter:blur(6px);max-width:min(94vw,760px);
+  }
+  button,select{
+    font:inherit;font-size:13px;color:#e6ebf2;background:#39424f;
+    border:1px solid rgba(255,255,255,.14);border-radius:8px;
+    padding:6px 11px;cursor:pointer;
+  }
+  button:hover,select:hover{background:#465264;}
+  button.primary{background:#8a5a2b;border-color:#b07b42;font-weight:600;}
+  button.primary:hover{background:#a06a34;}
+  button.on{background:#4a6b3f;border-color:#6f9c5e;}
+  label{font-size:12px;color:#9aa4b4;display:flex;align-items:center;gap:5px;}
+  input[type=range]{width:76px;accent-color:#b07b42;}
+  .hint{font-size:11.5px;color:#78828f;margin:0;text-align:center;max-width:92vw;}
+  #ctrlWrap{display:flex;flex-direction:column;gap:8px;align-items:center;}
+  /* フルスクリーン: UIを隠して鑑賞モード。マウスを動かすとコントロールが現れる */
+  body.fs h1, body.fs .hint{display:none;}
+  body.fs #ctrlWrap{
+    position:fixed;left:50%;bottom:16px;transform:translateX(-50%);
+    z-index:10;opacity:0;pointer-events:none;transition:opacity .35s;
+  }
+  body.fs.reveal #ctrlWrap{opacity:1;pointer-events:auto;}
+  #swatches{display:none;gap:4px;align-items:center;}
+  #swatches.show{display:flex;}
+  #swatches button{
+    width:22px;height:22px;padding:0;border-radius:6px;
+    border:2px solid rgba(255,255,255,.25);
+  }
+  #swatches button.sel{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35);}
+</style>
+</head>
+<body>
+<h1>SAND PICTURE</h1>
+<div class="scene">
+  <div class="frame" id="frame">
+    <div class="glass">
+      <canvas id="cv"></canvas>
+      <div class="glare"></div>
+    </div>
+  </div>
+</div>
+<div id="ctrlWrap">
+<div class="controls">
+  <button class="primary" id="btnFlip">⟲ ひっくり返す</button>
+  <button id="btnPause">⏸ 一時停止</button>
+  <label>速さ <input type="range" id="speed" min="1" max="5" value="3"></label>
+  <label>傾き <input type="range" id="tilt" min="-3" max="3" value="0" step="1"></label>
+  <button id="btnSound">🔇 音</button>
+  <button id="btnShot">📷 保存</button>
+  <button id="btnFs">⛶ 全画面</button>
+  <button id="btnLucky">🎲 おまかせ</button>
+  <button id="btnReset">リセット</button>
+</div>
+<div class="controls">
+  <label>形
+    <select id="shape">
+      <option value="land">横長</option>
+      <option value="port">縦長</option>
+      <option value="square">スクエア</option>
+      <option value="circle">サークル</option>
+    </select>
+  </label>
+  <label>サイズ
+    <select id="size">
+      <option value="s">小</option>
+      <option value="m" selected>中</option>
+      <option value="l">大</option>
+    </select>
+  </label>
+  <label>砂の色
+    <select id="palette">
+      <option value="desert">デザート</option>
+      <option value="ocean">オーシャン</option>
+      <option value="sunset">サンセット</option>
+      <option value="forest">フォレスト</option>
+      <option value="sakura">サクラ</option>
+      <option value="mono">モノクロ</option>
+      <option value="random">ランダム生成</option>
+    </select>
+  </label>
+  <label>ツール
+    <select id="tool">
+      <option value="air">泡を注入</option>
+      <option value="sand">砂を注入</option>
+    </select>
+  </label>
+  <span id="swatches"></span>
+  <label>空気量 <input type="range" id="airAmt" min="50" max="200" value="100" step="10"></label>
+  <label>自動反転
+    <select id="autoFlip">
+      <option value="0">オフ</option>
+      <option value="1">1分</option>
+      <option value="5">5分</option>
+      <option value="15">15分</option>
+    </select>
+  </label>
+</div>
+</div>
+<p class="hint">ガラス面をクリック / ドラッグでツールの注入。傾きスライダーで額を傾けると砂が流れる向きが変わります（模様は自動保存されます）</p>
+
+<script>
+"use strict";
+const cv = document.getElementById("cv");
+// WebGL2 が使えれば描画をGPUに移し、シミュレーション解像度を2倍にする。
+// 使えない・ソフトウェアレンダラ(SwiftShader等)の環境では従来の
+// 2D 描画 + 等倍解像度に自動フォールバック。
+// (canvas は一度 WebGL にすると 2D に戻せないため、判定は使い捨て canvas で行う)
+function probeGL() {
+  try {
+    const t = document.createElement("canvas");
+    const g = t.getContext("webgl2");
+    if (!g) return false;
+    const dbg = g.getExtension("WEBGL_debug_renderer_info");
+    const rn = dbg ? String(g.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
+    return !/swiftshader|llvmpipe|software/i.test(rn);
+  } catch (_) { return false; }
+}
+const gl = probeGL() ? cv.getContext("webgl2", { preserveDrawingBuffer: true }) : null;
+const ctx = gl ? null : cv.getContext("2d");
+const RES = gl ? 2 : 1;
+const frameEl = document.getElementById("frame");
+
+// セル種別: 0=液体, 1=空気, 2〜=砂(2+色番号), 255=壁
+const WALL = 255;
+
+// 物理パラメータ
+const FALL_P   = 0.50;    // 液中を自由落下する砂の基準速度感(粒径で変動)
+const DRIP_P   = 0.00015; // 詰まった砂塊の底面からの背景滲出率
+const CRUMB_P  = 0.05;    // 支持された張り出し縁の欠け落ち率
+const SLIDE_P  = 0.35;    // 砂山の斜面崩れ(安息角)
+const AIRLEAK  = 0.002;   // 空気棚を突き抜ける砂の背景率
+const RISE_P   = 0.85;    // 泡の上昇速度感(砂の落下より明確に速い)
+const PERC_P   = 0.003;   // 泡が砂の中を染み上がる率
+const SPEEDS   = [0.15, 0.3, 0.6, 1.2, 2.4]; // スライダー1〜5 → ステップ/フレーム
+// 色番号ごとの粒の粗さ(粗い=速く沈む→堆積時に自然な色の選別が起きる)
+const COARSE   = [0.80, 1.25, 1.00, 1.15, 0.90];
+
+// 形状 × サイズ → シミュレーション解像度
+const DIMS = {
+  land:   { s: [480, 360], m: [600, 450], l: [720, 540] },
+  port:   { s: [360, 480], m: [450, 600], l: [540, 720] },
+  square: { s: [420, 420], m: [510, 510], l: [600, 600] },
+  circle: { s: [420, 420], m: [510, 510], l: [600, 600] },
+};
+
+const PALETTES = {
+  desert: [[236,228,206],[52,46,42],[203,152,74],[176,92,52],[102,124,146]],
+  ocean:  [[42,74,128],[72,150,150],[238,236,228],[214,182,120],[40,40,46]],
+  sunset: [[240,200,120],[220,120,70],[160,60,80],[90,50,90],[35,30,50]],
+  forest: [[228,232,214],[36,46,34],[96,140,84],[52,94,70],[150,122,78]],
+  sakura: [[248,240,242],[236,180,196],[216,130,160],[120,70,90],[60,42,54]],
+  mono:   [[245,245,243],[190,190,188],[130,130,130],[70,70,70],[25,25,25]],
+};
+
+// 高速乱数(xorshift32) — ホットループはこちらを使う
+let rngS = (Math.random() * 0xffffffff) | 0 || 1;
+function rnd() {
+  rngS ^= rngS << 13; rngS ^= rngS >>> 17; rngS ^= rngS << 5;
+  return (rngS >>> 0) / 4294967296;
+}
+
+function hsl(h, s, l) {
+  h = ((h % 360) + 360) % 360 / 360;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => {
+    const k = (n + h * 12) % 12;
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [f(0), f(8), f(4)];
+}
+
+// 調和のとれた5色をランダム生成(明・暗のアンカー + 類似色相 + 補色アクセント)
+function randomPalette() {
+  const h = Math.random() * 360;
+  const spread = 25 + Math.random() * 40;
+  const sgn = Math.random() < 0.5 ? 1 : -1;
+  const cols = [
+    hsl(h + (Math.random() * 20 - 10), 0.15 + Math.random() * 0.25, 0.90),
+    hsl(h + spread * sgn, 0.25 + Math.random() * 0.35, 0.14),
+    hsl(h, 0.45 + Math.random() * 0.30, 0.55),
+    hsl(h + spread, 0.40 + Math.random() * 0.30, 0.42),
+    hsl(h + 150 + Math.random() * 60, 0.30 + Math.random() * 0.30, 0.50),
+  ];
+  for (let i = cols.length - 1; i > 0; i--) {
+    const j = Math.random() * (i + 1) | 0;
+    [cols[i], cols[j]] = [cols[j], cols[i]];
+  }
+  return cols;
+}
+
+// --- 可変状態(setup で確保) ---
+let W, H, N, type, shade, moved, sup, murk, chan, img, liqR, liqG, liqB;
+let runUp, dnD, dnRun; // 空気シェーディング用: 上端からの距離(列カウンタ) / 下端からの距離(全画素) / その列カウンタ
+let sandRun;           // 砂の「表面からの深さ」列カウンタ(砂丘の立体陰影用)
+let chanFrom, chanTo;  // 水路マップの移り変わり(実物は流れの場所が時間で変わる)
+let chanK = 0;
+
+// 砂の深さ→明るさ(表面は受光で明るく、深部はわずかに暗い) — 2D フォールバック用
+const DEPTH_LUT = new Float32Array(64);
+for (let d2 = 0; d2 < 64; d2++) DEPTH_LUT[d2] = 0.95 + 0.22 * Math.exp(-(d2 - 1) / 4.5);
+
+// ============ WebGL2 描画(2D 描画ループと同じ見た目をシェーダで再現) ============
+let glProg = null, glTexType, glTexShade, glTexMurk, glU = {};
+
+function glCompile(src, kind) {
+  const s = gl.createShader(kind);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+
+function initGL() {
+  const vs = `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+  const fs = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp usampler2D uType;
+uniform sampler2D uShade;
+uniform sampler2D uMurk;
+uniform vec3 uPal[5];    // 0..255
+uniform vec3 uMurkTint;  // 0..1
+uniform ivec2 uDim;
+uniform float uDepthK;
+out vec4 outColor;
+
+uint T(ivec2 p) {
+  p = clamp(p, ivec2(0), uDim - 1);
+  return texelFetch(uType, p, 0).r;
+}
+float S(ivec2 p) { return texelFetch(uShade, clamp(p, ivec2(0), uDim - 1), 0).r; }
+bool sandT(uint t) { return t >= 2u && t != 255u; }
+
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  p.y = uDim.y - 1 - p.y;                      // テクスチャは行0=上
+  uint t = T(p);
+  float sh = S(p);
+  float yr = float(p.y) / float(uDim.y - 1);
+  vec3 liq = (vec3(203.0, 218.0, 229.0) - vec3(31.0, 28.0, 25.0) * yr) / 255.0;
+  vec3 col;
+  if (t == 0u) {
+    col = liq;
+    float m = texelFetch(uMurk, p, 0).r * 255.0;          // 濁り
+    col = mix(col, uMurkTint, clamp(m * 0.0009, 0.0, 1.0));
+    uint tb = T(p + ivec2(0, 1));                          // 真下が落下中の孤立粒なら尾を引く
+    if (sandT(tb)) {
+      bool soloB = T(p + ivec2(0, 2)) == 0u
+                && T(p + ivec2(-1, 1)) <= 1u && T(p + ivec2(1, 1)) <= 1u;
+      if (soloB) {
+        float f2 = (0.82 + S(p + ivec2(0, 1)) * 0.34) * 1.17;
+        vec3 grain = mix(liq, uPal[int(tb) - 2] * f2 / 255.0, 0.65);
+        col = mix(col, grain, 0.45);
+      }
+    }
+  } else if (t == 255u) {
+    col = vec3(91.0, 64.0, 38.0) / 255.0;                  // 壁
+  } else if (t == 1u) {
+    // 空気: 輪郭は暗いメニスカス、内側上端にハイライト、下端に陰
+    bool rim = T(p + ivec2(0, -1)) != 1u || T(p + ivec2(0, 1)) != 1u
+            || T(p + ivec2(-1, 0)) != 1u || T(p + ivec2(1, 0)) != 1u;
+    float f = 0.97 + sh * 0.04;
+    if (rim)                            col = vec3(126.0, 150.0, 174.0) / 255.0 * f;
+    else if (T(p + ivec2(0, -2)) != 1u) col = vec3(252.0, 254.0, 255.0) / 255.0;
+    else if (T(p + ivec2(0,  2)) != 1u) col = vec3(210.0, 224.0, 236.0) / 255.0 * f;
+    else                                col = vec3(238.0, 246.0, 252.0) / 255.0 * f;
+  } else {
+    // 砂: 表面からの深さで立体陰影
+    int dep = 1;
+    for (int k = 1; k < 48; k++) {
+      if (sandT(T(p + ivec2(0, -k)))) dep++; else break;
+    }
+    float f = (0.82 + sh * 0.34) * (0.95 + 0.22 * exp(-float(dep - 1) / uDepthK));
+    if (dep == 1) {                                        // 表面: 斜面の向きで受光と陰
+      if (T(p + ivec2(-1, 0)) == 0u) f += 0.06;
+      if (T(p + ivec2(1, 0))  == 0u) f -= 0.05;
+    }
+    col = uPal[int(t) - 2] * f / 255.0;
+    bool solo = T(p + ivec2(0, -1)) == 0u && T(p + ivec2(0, 1)) == 0u
+             && T(p + ivec2(-1, 0)) <= 1u && T(p + ivec2(1, 0)) <= 1u;
+    if (solo) col = mix(liq, col, 0.65);                   // 落下中の孤立粒は半透明
+  }
+  outColor = vec4(col, 1.0);
+}`;
+  glProg = gl.createProgram();
+  gl.attachShader(glProg, glCompile(vs, gl.VERTEX_SHADER));
+  gl.attachShader(glProg, glCompile(fs, gl.FRAGMENT_SHADER));
+  gl.linkProgram(glProg);
+  if (!gl.getProgramParameter(glProg, gl.LINK_STATUS))
+    throw new Error(gl.getProgramInfoLog(glProg));
+  gl.useProgram(glProg);
+  for (const name of ["uType", "uShade", "uMurk", "uPal", "uMurkTint", "uDim", "uDepthK"])
+    glU[name] = gl.getUniformLocation(glProg, name);
+  gl.uniform1i(glU.uType, 0);
+  gl.uniform1i(glU.uShade, 1);
+  gl.uniform1i(glU.uMurk, 2);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  const mk = () => {
+    const tx = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tx);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tx;
+  };
+  glTexType = mk(); glTexShade = mk(); glTexMurk = mk();
+}
+
+function glResize() {
+  gl.bindTexture(gl.TEXTURE_2D, glTexType);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, W, H, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, null);
+  gl.bindTexture(gl.TEXTURE_2D, glTexShade);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, W, H, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+  gl.bindTexture(gl.TEXTURE_2D, glTexMurk);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, W, H, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+}
+
+function renderGL() {
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, glTexType);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RED_INTEGER, gl.UNSIGNED_BYTE, type);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, glTexShade);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RED, gl.UNSIGNED_BYTE, shade);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, glTexMurk);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RED, gl.UNSIGNED_BYTE, murk);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(glProg);
+  const palFlat = new Float32Array(15);
+  for (let k = 0; k < 5; k++) palFlat.set(pal[k], k * 3);
+  gl.uniform3fv(glU.uPal, palFlat);
+  gl.uniform3f(glU.uMurkTint, murkTint[0] / 255, murkTint[1] / 255, murkTint[2] / 255);
+  gl.uniform2i(glU.uDim, W, H);
+  gl.uniform1f(glU.uDepthK, 4.5 * RES);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// GL パスでは濁りの減衰を JS 側で明示的に行う(2D パスは描画ループ内で減衰)
+function murkDecay() {
+  for (let i = 0; i < N; i++) {
+    const m = murk[i];
+    if (m) {
+      const m2 = m - (m >> 5) - 1;
+      murk[i] = m2 < 0 ? 0 : m2;
+    }
+  }
+}
+if (gl) initGL();
+let shapeKey = "land", sizeKey = "m";
+let pal = PALETTES.desert, murkTint = [128, 128, 128];
+let frame = 0, paused = false, flipping = false, speedIdx = 2, acc = 0;
+let tiltG = 0, gyroOn = false;
+let initialAir = 0, falls = 0, lastFlipT = performance.now();
+
+function setMurkTint() {
+  let r = 0, g = 0, b = 0;
+  for (const c of pal) { r += c[0]; g += c[1]; b += c[2]; }
+  // 半分グレーに寄せて「濁り」らしく
+  murkTint = [(r / 5 + 128) / 2, (g / 5 + 128) / 2, (b / 5 + 128) / 2];
+}
+
+function setup(shape, size) {
+  shapeKey = shape; sizeKey = size;
+  [W, H] = DIMS[shape][size];
+  W *= RES; H *= RES;
+  N = W * H;
+  type  = new Uint8Array(N);
+  shade = new Uint8Array(N);
+  moved = new Uint8Array(N);
+  sup   = new Uint8Array(N);
+  murk  = new Uint8Array(N);
+  chan  = new Float32Array(W);
+  runUp = new Int32Array(W);
+  dnD   = new Uint8Array(N);
+  dnRun = new Int32Array(W);
+  sandRun  = new Int32Array(W);
+  chanFrom = new Float32Array(W);
+  chanTo   = new Float32Array(W);
+  cv.width = W; cv.height = H;
+  if (gl) glResize(); else img = ctx.createImageData(W, H);
+  // 2倍解像度では表示は縮小方向になるのでピクセレート補間をやめる
+  cv.style.imageRendering = gl ? "auto" : "pixelated";
+  liqR = new Uint8Array(H); liqG = new Uint8Array(H); liqB = new Uint8Array(H);
+  for (let y = 0; y < H; y++) {
+    const t = y / (H - 1);
+    liqR[y] = 203 - 31 * t;
+    liqG[y] = 218 - 28 * t;
+    liqB[y] = 229 - 25 * t;
+  }
+  frameEl.classList.toggle("circle", shape === "circle");
+  fitCanvas();
+  init();
+}
+
+
+function fitCanvas() {
+  const fs = !!(document.fullscreenElement || document.webkitFullscreenElement)
+          || document.body.classList.contains("fs");
+  const ar = W / H;
+  const maxW = fs ? innerWidth * 0.94 : Math.min(innerWidth * 0.84, 640);
+  const maxH = innerHeight * (fs ? 0.88 : 0.52);
+  const w = Math.min(maxW, maxH * ar);
+  cv.style.width = w + "px";
+  cv.style.height = (w / ar) + "px";
+}
+window.addEventListener("resize", fitCanvas);
+
+function swap(a, b) {
+  const t = type[a]; type[a] = type[b]; type[b] = t;
+  const s = shade[a]; shade[a] = shade[b]; shade[b] = s;
+  moved[a] = 1; moved[b] = 1;
+}
+
+// 砂が抜け落ちやすい「水路」を数本ランダムに作る
+function regenChannelsInto(arr) {
+  arr.fill(0);
+  const n = 4 + (Math.random() * 4 | 0) + (W > 500 ? 2 : 0) + (W > 900 ? 2 : 0);
+  const ws = W / 400;
+  for (let k = 0; k < n; k++) {
+    const cx = Math.random() * W;
+    const amp = 0.15 + Math.random() * 0.30;
+    const w = (1.5 + Math.random() * 3) * ws;
+    for (let x = 0; x < W; x++) {
+      const d = (x - cx) / w;
+      arr[x] += amp * Math.exp(-d * d);
+    }
+  }
+}
+// リセット・反転時は水路を一新。以降は step() が chanFrom→chanTo をゆっくり
+// クロスフェードし続け、流れの場所が実物のように時間で移り変わる
+function regenChannels() {
+  regenChannelsInto(chanFrom);
+  regenChannelsInto(chanTo);
+  chan.set(chanFrom);
+  chanK = 0;
+}
+
+function init() {
+  type.fill(0);
+  murk.fill(0);
+  for (let i = 0; i < N; i++) shade[i] = rnd() * 256 | 0;
+  // サークルは円の外側を壁に
+  if (shapeKey === "circle") {
+    const cx = (W - 1) / 2, cy = (H - 1) / 2, r = Math.min(W, H) / 2 - 1;
+    for (let y = 0, i = 0; y < H; y++)
+      for (let x = 0; x < W; x++, i++) {
+        const dx = x - cx, dy = y - cy;
+        if (dx * dx + dy * dy > r * r) type[i] = WALL;
+      }
+  }
+  const resH = Math.floor(H * 0.26);   // 上部の砂リザーバー
+  const airH = Math.floor(H * 0.07);   // その下の空気層(棚)
+  const nC = pal.length, bandH = resH / nC;
+  const ph = Math.random() * 6.28, ph2 = Math.random() * 6.28;
+  const xs = 400 / W; // 波の周波数を解像度に合わせる
+  for (let y = 0; y < resH; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (type[i] === WALL) continue;
+      const wob = Math.sin(x * 0.045 * xs + ph) * 2.2
+                + Math.sin(x * 0.013 * xs + ph2) * 3
+                + (rnd() - 0.5) * 1.6;
+      const pos = (y + wob * H / 300) / bandH;
+      let idx = Math.floor(pos);
+      // 層の境界は粒がなじんで混ざる(実物の砂層の柔らかい境目)
+      const frac = pos - idx;
+      if (frac > 0.7 && rnd() < (frac - 0.7) * 1.5) idx++;
+      idx = Math.max(0, Math.min(nC - 1, idx));
+      type[i] = 2 + idx;
+    }
+  }
+  initialAir = 0;
+  for (let y = resH; y < resH + airH; y++)
+    for (let x = 0; x < W; x++)
+      if (type[y * W + x] !== WALL) { type[y * W + x] = 1; initialAir++; }
+  regenChannels();
+  frame = 0;
+  lastFlipT = performance.now();
+}
+
+// 支持構造の計算(下から上へ伝播)。実物の砂のアーチ効果の近似:
+// 床・空気ポケット・壁に(斜め連結も含めて)繋がる砂は保持され、
+// 繋がっていない浮遊塊は塊ごと沈む。
+function computeSupport() {
+  const yb = (H - 1) * W;
+  for (let x = 0; x < W; x++) sup[yb + x] = type[yb + x] >= 2 ? 1 : 0;
+  for (let y = H - 2; y >= 0; y--) {
+    const rowOff = y * W;
+    for (let x = 0; x < W; x++) {
+      const i = rowOff + x;
+      const t = type[i];
+      if (t === WALL) { sup[i] = 1; continue; }
+      if (t < 2) { sup[i] = 0; continue; }
+      const b = i + W, bt = type[b];
+      let s = 0;
+      if (bt === 1) s = 1;                       // 空気の浮力が支える
+      else if (bt >= 2) {                        // 砂・壁(斜め連結も)
+        s = sup[b]
+          || (x > 0     && type[b - 1] >= 2 && sup[b - 1])
+          || (x < W - 1 && type[b + 1] >= 2 && sup[b + 1]);
+      }
+      // 薄いセル内の側壁・円壁の摩擦
+      if (!s && (x === 0 || x === W - 1
+              || type[i - 1] === WALL || type[i + 1] === WALL)) s = 1;
+      sup[i] = s;
+    }
+  }
+}
+
+function stepSand() {
+  const g = tiltG;
+  for (let y = H - 2; y >= 0; y--) {
+    const rowOff = y * W;
+    const ltr = ((y + frame) & 1) === 0;
+    for (let k = 0; k < W; k++) {
+      const x = ltr ? k : W - 1 - k;
+      const i = rowOff + x;
+      const t = type[i];
+      if (t < 2 || t === WALL || moved[i]) continue;
+      const bi = i + W, bt = type[bi];
+
+      if (bt === 0) {
+        // 下が液体 — 支持のない粒・塊は粒径に応じた速度で沈む。
+        // 支持された塊の底面は液体が逆流できないため、水路のある列だけ滴る
+        const packed = y > 0 && type[i - W] >= 2;
+        const free = !sup[i];
+        // 粒径係数: 色ごとの粗さ × 粒ごとのばらつき
+        const sf = COARSE[t - 2] * (0.85 + shade[i] * 0.0012);
+        const p = free ? Math.min(0.92, FALL_P * sf)
+                       : (packed ? DRIP_P + chan[x] : CRUMB_P);
+        if (rnd() < p) {
+          let ti = bi;
+          if (free) {
+            // 細かい粒ほど漂い、傾けると流される
+            const driftP = 0.10 * (2 - sf) + Math.abs(g) * 0.55;
+            if (rnd() < driftP) {
+              const sx = rnd() < 0.5 + g ? 1 : -1;
+              const nx = x + sx;
+              if (nx >= 0 && nx < W && type[bi + sx] === 0) ti = bi + sx;
+            }
+          }
+          if (murk[i] < 200 && rnd() < 0.4) murk[i] += 24;  // 通過した液体がうっすら濁る
+          falls++;
+          swap(i, ti);
+          continue;
+        }
+      } else if (bt === 1) {
+        // 下が空気 — 浮力で支えられ棚になる。まれに突き抜けて滴る
+        if (rnd() < AIRLEAK + chan[x] * 0.12) { swap(i, bi); falls++; continue; }
+        // 棚の上を横に均される(傾きで流れる)
+        const sx = rnd() < 0.5 + g * 0.9 ? 1 : -1;
+        const nx = x + sx;
+        if (nx >= 0 && nx < W && type[i + sx] === 0
+            && rnd() < 0.06 + Math.abs(g) * 0.2)
+          swap(i, i + sx);
+      } else if (bt !== WALL) {
+        // 下が砂 — 斜面を崩す(安息角)。粗い粒ほど転がり、傾きで偏る
+        const sx = rnd() < 0.5 + g * 0.9 ? 1 : -1;
+        const sf = COARSE[t - 2];
+        for (let d2 = 0; d2 < 2; d2++) {
+          const d = d2 === 0 ? sx : -sx;
+          const nx = x + d;
+          if (nx < 0 || nx >= W) continue;
+          if (type[i + d] === 0 && type[bi + d] === 0 && rnd() < SLIDE_P * sf) {
+            swap(i, bi + d);
+            break;
+          }
+        }
+      }
+    }
+  }
+}
+
+function stepAir(riseP = RISE_P, percP = PERC_P) {
+  const g = tiltG;
+  for (let y = 0; y < H; y++) {
+    const rowOff = y * W;
+    const ltr = ((y + frame) & 1) === 0;
+    for (let k = 0; k < W; k++) {
+      const x = ltr ? k : W - 1 - k;
+      const i = rowOff + x;
+      if (type[i] !== 1 || moved[i]) continue;
+      if (y > 0) {
+        const ai = i - W, at = type[ai];
+        if (at === 0) {
+          if (rnd() < riseP) {
+            // 泡柱の最下端を上の液体と入れ替える = 柱ごと上昇(泡がちぎれない)。
+            // 傾いているときは高い側へ斜め上に昇る(世界座標では鉛直上昇)
+            let ti = ai;
+            if (g !== 0 && rnd() < Math.abs(g) * 1.2) {
+              const dx = g > 0 ? -1 : 1;
+              const nx2 = x + dx;
+              if (nx2 >= 0 && nx2 < W && type[ai + dx] === 0) ti = ai + dx;
+            }
+            let bb = i, n = 0;
+            const cap = 64 * RES;
+            while (n < cap && bb + W < N && type[bb + W] === 1) { bb += W; n++; }
+            swap(ti, bb);
+            continue;
+          }
+        } else if (at >= 2 && at !== WALL) {
+          // 砂の中を染み上がる泡 — 層を少しずつ崩す
+          if (rnd() < percP) { swap(i, ai); continue; }
+        }
+      }
+      // 横移動は表面張力の近似: 「繋がる」動きだけを許す。
+      // 傾いているときは高い側へ寄る(g>0 で砂は+x=低い側、泡は-x=高い側)
+      const sx = rnd() < 0.5 + g * 0.8 ? -1 : 1;
+      const nx = x + sx;
+      if (nx < 0 || nx >= W || type[i + sx] !== 0) continue;
+      const j = i + sx;
+      const upAir   = y > 0     && type[i - W] === 1;
+      const downAir = y < H - 1 && type[i + W] === 1;
+      const sideAir = (x - sx >= 0 && x - sx < W && type[i - sx] === 1);
+      const isolated = !upAir && !downAir && !sideAir
+                    && !(x > 0 && type[i - 1] === 1) && !(x < W - 1 && type[i + 1] === 1);
+      // 移動先が泡群と(斜め込みで)接するか
+      const joins = (nx + sx >= 0 && nx + sx < W && type[j + sx] === 1)
+                 || (y > 0     && (type[j - W] === 1 || (nx + sx >= 0 && nx + sx < W && type[j - W + sx] === 1)))
+                 || (y < H - 1 && (type[j + W] === 1 || (nx + sx >= 0 && nx + sx < W && type[j + W + sx] === 1)));
+      // 上下に泡がある = 押し潰され気味 → 横に広がってレンズ状になる
+      const squeezed = upAir || downAir;
+      const gBoost = Math.abs(g) * 0.5;   // 傾き中は移動が活発になる
+      if ((joins && rnd() < 0.35 + gBoost)
+       || (squeezed && !sideAir && rnd() < 0.25 + gBoost)
+       || (isolated && rnd() < 0.25 + gBoost)) {
+        swap(i, j);
+      }
+    }
+  }
+}
+
+// 反転直後の空気の再配置: 回転中は泡が砂よりずっと速く動くので、
+// 各列の「砂・壁で区切られた区間」の上端に空気を集めた状態から再開する。
+// (これが実物で、ひっくり返しても砂がゆっくり流れ落ちる仕組み)
+function settleAir() {
+  for (let x = 0; x < W; x++) {
+    let y = 0;
+    while (y < H) {
+      while (y < H && type[y * W + x] >= 2) y++;   // 障害物(砂・壁)を飛ばす
+      const s0 = y;
+      let airN = 0;
+      while (y < H) {
+        const t = type[y * W + x];
+        if (t >= 2) break;
+        if (t === 1) airN++;
+        y++;
+      }
+      for (let yy = s0; yy < y; yy++) {
+        const j = yy * W + x;
+        const want = yy < s0 + airN ? 1 : 0;
+        if (type[j] !== want) { type[j] = want; shade[j] = rnd() * 256 | 0; }
+      }
+    }
+  }
+}
+
+function render() {
+  if (gl) { murkDecay(); renderGL(); return; }
+  render2D();
+}
+
+function render2D() {
+  const d = img.data;
+  const [mr, mg, mb] = murkTint;
+  // 事前パス: 空気セルの「ポケット下端からの距離」(下から上へ)
+  dnRun.fill(0);
+  for (let y = H - 1; y >= 0; y--) {
+    const off = y * W;
+    for (let x = 0; x < W; x++) {
+      const i = off + x;
+      if (type[i] === 1) { const v = ++dnRun[x]; dnD[i] = v > 255 ? 255 : v; }
+      else { dnRun[x] = 0; dnD[i] = 0; }
+    }
+  }
+  runUp.fill(0);
+  sandRun.fill(0);
+  for (let y = 0, i = 0; y < H; y++) {
+    const lr = liqR[y], lg = liqG[y], lb = liqB[y];
+    for (let x = 0; x < W; x++, i++) {
+      const t = type[i];
+      if (t === 1) { runUp[x]++; sandRun[x] = 0; }
+      else if (t >= 2 && t !== WALL) { sandRun[x]++; runUp[x] = 0; }
+      else { runUp[x] = 0; sandRun[x] = 0; }
+      let r, g, b;
+      if (t === 0) {
+        r = lr; g = lg; b = lb;
+        // 濁り(減衰は描画フレームごと)
+        let m = murk[i];
+        if (m) {
+          const a = m * 0.0009;               // 最大 ~0.22 のかすかなモヤ
+          r += (mr - r) * a; g += (mg - g) * a; b += (mb - b) * a;
+          m -= (m >> 5) + 1;
+          murk[i] = m < 0 ? 0 : m;
+        }
+      } else if (t === WALL) {
+        r = 91; g = 64; b = 38;
+      } else if (t === 1) {
+        // 空気ポケットをシミュレーションの形のまま光沢シェーディング:
+        // 輪郭は暗いメニスカス線、内側上端に明るいハイライト帯、下側はうっすら陰。
+        // 形が1セル変われば描画も1セル分だけ変わる — 点滅は原理的に起きない
+        const rim = (y > 0 && type[i - W] !== 1) || (y < H - 1 && type[i + W] !== 1)
+                 || (x > 0 && type[i - 1] !== 1) || (x < W - 1 && type[i + 1] !== 1);
+        const f = 0.97 + (shade[i] / 255) * 0.04;
+        if (rim)                 { r = 126 * f; g = 150 * f; b = 174 * f; }
+        else if (runUp[x] === 2) { r = 252;     g = 254;     b = 255;     } // 上端内側のハイライト
+        else if (dnD[i] === 2)   { r = 210 * f; g = 224 * f; b = 236 * f; } // 下端内側の陰
+        else                     { r = 238 * f; g = 246 * f; b = 252 * f; }
+      } else {
+        const c = pal[t - 2];
+        // 表面からの深さで立体陰影(表面は受光で明るく、深部はわずかに暗い)
+        const dep = sandRun[x];
+        let f = (0.82 + (shade[i] / 255) * 0.34) * DEPTH_LUT[dep > 63 ? 63 : dep];
+        if (dep === 1) {  // 表面: 斜面の向きで受光と陰
+          if (x > 0 && type[i - 1] === 0) f += 0.06;
+          if (x < W - 1 && type[i + 1] === 0) f -= 0.05;
+        }
+        r = c[0] * f; g = c[1] * f; b = c[2] * f;
+        // 液中を落ちる孤立粒: 半透明 + 上方向に尾を引く(モーションブラーで流れが繋がる)
+        const solo = y > 0 && y < H - 1 && type[i - W] === 0 && type[i + W] === 0
+                  && (x === 0 || type[i - 1] < 2) && (x === W - 1 || type[i + 1] < 2);
+        if (solo) {
+          r = r * 0.65 + lr * 0.35; g = g * 0.65 + lg * 0.35; b = b * 0.65 + lb * 0.35;
+          const oa = (i - W) * 4;
+          d[oa]     += (r - d[oa])     * 0.45;
+          d[oa + 1] += (g - d[oa + 1]) * 0.45;
+          d[oa + 2] += (b - d[oa + 2]) * 0.45;
+        }
+      }
+      const o = i * 4;
+      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function step() {
+  moved.fill(0);
+  frame++;
+  // 水路マップの移り変わり(約30〜50秒周期で流れの場所が変わる)
+  chanK += 0.0006;
+  if (chanK >= 1) {
+    chanFrom.set(chanTo);
+    regenChannelsInto(chanTo);
+    chanK = 0;
+  }
+  for (let x = 0; x < W; x++) chan[x] = chanFrom[x] + (chanTo[x] - chanFrom[x]) * chanK;
+  // 支持構造は変化が遅いので1ステップおきの計算で十分(高解像度時の負荷対策)
+  if (RES === 1 || (frame & 1) === 0) computeSupport();
+  stepSand();
+  stepAir();
+}
+
+function tick() {
+  falls = 0;
+  let steps = 0;
+  if (!paused && !flipping) {
+    // 2倍解像度ではセルが半分の大きさなので速度を1.5倍補正
+    // (完全補正=2倍は負荷が重い。ややゆったりめ=水中らしさ優先)
+    acc += Math.min(SPEEDS[speedIdx] * (RES === 2 ? 1.5 : 1), 2.4);
+    while (acc >= 1) { step(); acc -= 1; steps++; }
+  }
+  updateSound(steps);
+  render();
+  requestAnimationFrame(tick);
+}
+
+// --- ひっくり返す(実物同様、堆積した砂が新しいリザーバーになる) ---
+function flip() {
+  if (flipping) return;
+  flipping = true;
+  frameEl.classList.add("flipping");
+  setTimeout(() => {
+    type.reverse();   // 180°回転 = 配列反転(壁マスクも点対称なのでそのまま)
+    shade.reverse();
+    murk.reverse();
+    regenChannels();
+    settleAir();
+    frameEl.classList.add("notrans");
+    frameEl.classList.remove("flipping");
+    void frameEl.offsetHeight;
+    frameEl.classList.remove("notrans");
+    flipping = false;
+    lastFlipT = performance.now();
+    saveState();
+  }, 980);
+}
+
+// --- 注入(クリック / ドラッグ): ツールで泡か砂を選ぶ ---
+let drawing = false, tool = "air", sandIdx = 0;
+function injectAt(x, y) {
+  const R = Math.max(4, Math.round(W / 80));
+  const sandT = 2 + sandIdx;
+  for (let dy = -R; dy <= R; dy++) {
+    for (let dx = -R; dx <= R; dx++) {
+      if (dx * dx + dy * dy > R * R) continue;
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+      const j = ny * W + nx;
+      if (type[j] !== 0) continue;
+      if (tool === "air") {
+        type[j] = 1;
+      } else if (rnd() < 0.75) {
+        type[j] = sandT;
+        if (murk[j] < 200) murk[j] += 50;
+      }
+      shade[j] = rnd() * 256 | 0;
+    }
+  }
+}
+function injectEvt(e) {
+  if (flipping) return;
+  const rc = cv.getBoundingClientRect();
+  injectAt(Math.floor((e.clientX - rc.left) / rc.width * W),
+           Math.floor((e.clientY - rc.top) / rc.height * H));
+}
+cv.addEventListener("pointerdown", e => {
+  drawing = true;
+  injectEvt(e);
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+});
+cv.addEventListener("pointermove", e => { if (drawing) injectEvt(e); });
+cv.addEventListener("pointerup",   () => { drawing = false; });
+
+// --- 空気量(実物付属のシリンジ相当) ---
+function setAirAmount(pct) {
+  let cur = 0;
+  for (let i = 0; i < N; i++) if (type[i] === 1) cur++;
+  let d = Math.round(initialAir * pct / 100) - cur;
+  if (d > 0) {
+    let guard = d * 40;
+    while (d > 0 && guard-- > 0) {
+      const x = rnd() * W | 0, y = rnd() * H * 0.5 | 0;
+      const j = y * W + x;
+      if (type[j] === 0) { type[j] = 1; shade[j] = rnd() * 256 | 0; d--; }
+    }
+  } else {
+    // 上から抜く(実物のシリンジも上のポートから吸い出す)
+    for (let i = 0; i < N && d < 0; i++)
+      if (type[i] === 1) { type[i] = 0; d++; }
+  }
+}
+
+// --- 音(落ちている砂の量に応じたサラサラ音) ---
+let audio = null, soundOn = false;
+function initAudio() {
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+  const src = ac.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  const bp = ac.createBiquadFilter();
+  bp.type = "bandpass"; bp.frequency.value = 5200; bp.Q.value = 0.7;
+  const gain = ac.createGain();
+  gain.gain.value = 0;
+  src.connect(bp); bp.connect(gain); gain.connect(ac.destination);
+  src.start();
+  audio = { ac, gain };
+}
+function updateSound(steps) {
+  if (!audio) return;
+  const perStep = steps > 0 ? falls / steps : 0;
+  const target = soundOn ? Math.min(0.12, perStep / 1500) : 0;
+  audio.gain.gain.setTargetAtTime(target, audio.ac.currentTime, 0.12);
+}
+
+// --- スナップショット(木枠ごとPNG保存) ---
+function snapshot() {
+  const scale = Math.max(2, Math.round(1000 / W));
+  const pad = Math.round(W * scale * 0.05);
+  const w = W * scale + pad * 2, h = H * scale + pad * 2;
+  const oc = document.createElement("canvas");
+  oc.width = w; oc.height = h;
+  const c = oc.getContext("2d");
+  // 木目パターン
+  const pt = document.createElement("canvas");
+  pt.width = 24; pt.height = 24;
+  const pg = pt.getContext("2d");
+  pg.fillStyle = "#5d3f24"; pg.fillRect(0, 0, 24, 24);
+  pg.fillStyle = "#6b4a2b"; pg.fillRect(0, 0, 8, 24);
+  pg.fillStyle = "#715031"; pg.fillRect(14, 0, 10, 24);
+  c.fillStyle = c.createPattern(pt, "repeat");
+  c.imageSmoothingEnabled = false;
+  if (shapeKey === "circle") {
+    c.beginPath(); c.arc(w / 2, h / 2, w / 2, 0, 7); c.fill();
+    c.save();
+    c.beginPath(); c.arc(w / 2, h / 2, W * scale / 2, 0, 7); c.clip();
+    c.drawImage(cv, pad, pad, W * scale, H * scale);
+    c.restore();
+  } else {
+    c.beginPath(); c.roundRect(0, 0, w, h, pad * 0.4); c.fill();
+    c.drawImage(cv, pad, pad, W * scale, H * scale);
+  }
+  const a = document.createElement("a");
+  a.href = oc.toDataURL("image/png");
+  a.download = "sandpicture.png";
+  a.click();
+}
+
+// --- 状態の自動保存(base64直列化 → localStorage。サイズは常に N×4/3 で有界) ---
+const STORE_KEY = "sandpicture-state";
+function b64Encode(arr) {
+  let s = "";
+  const CH = 0x8000;
+  for (let i = 0; i < arr.length; i += CH)
+    s += String.fromCharCode.apply(null, arr.subarray(i, i + CH));
+  return btoa(s);
+}
+function b64Decode(b64, len) {
+  const s = atob(b64);
+  if (s.length !== len) return null;
+  const a = new Uint8Array(len);
+  for (let i = 0; i < len; i++) a[i] = s.charCodeAt(i);
+  return a;
+}
+function saveState() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      v: 2, shape: shapeKey, size: sizeKey,
+      palKey: palSel.value, pal, speedIdx, initialAir,
+      b64: b64Encode(type),
+    }));
+  } catch (_) {}
+}
+function loadState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (!s || s.v !== 2 || !DIMS[s.shape] || !DIMS[s.shape][s.size]) return false;
+    shapeSel.value = s.shape; sizeSel.value = s.size;
+    palSel.value = s.palKey;
+    pal = s.palKey === "random" && Array.isArray(s.pal) ? s.pal : (PALETTES[s.palKey] || PALETTES.desert);
+    setMurkTint();
+    setup(s.shape, s.size);
+    const t = b64Decode(s.b64, N);
+    if (t) {
+      type.set(t);
+      if (typeof s.initialAir === "number") initialAir = s.initialAir;
+    }
+    if (typeof s.speedIdx === "number") {
+      speedIdx = Math.max(0, Math.min(SPEEDS.length - 1, s.speedIdx));
+      document.getElementById("speed").value = speedIdx + 1;
+    }
+    return true;
+  } catch (_) { return false; }
+}
+setInterval(saveState, 20000);
+window.addEventListener("pagehide", saveState);
+
+// --- UI ---
+const shapeSel = document.getElementById("shape");
+const sizeSel  = document.getElementById("size");
+const palSel   = document.getElementById("palette");
+const toolSel  = document.getElementById("tool");
+const swatchEl = document.getElementById("swatches");
+
+function refreshSwatches() {
+  swatchEl.innerHTML = "";
+  pal.forEach((c, k) => {
+    const b = document.createElement("button");
+    b.style.background = `rgb(${c[0]},${c[1]},${c[2]})`;
+    b.title = "色" + (k + 1);
+    if (k === sandIdx) b.classList.add("sel");
+    b.addEventListener("click", () => { sandIdx = k; refreshSwatches(); });
+    swatchEl.appendChild(b);
+  });
+}
+function applyPalette(key) {
+  pal = key === "random" ? randomPalette() : PALETTES[key];
+  setMurkTint();
+  refreshSwatches();
+}
+
+document.getElementById("btnFlip").addEventListener("click", flip);
+const btnPause = document.getElementById("btnPause");
+btnPause.addEventListener("click", () => {
+  paused = !paused;
+  btnPause.textContent = paused ? "▶ 再開" : "⏸ 一時停止";
+});
+document.getElementById("speed").addEventListener("input", e => speedIdx = e.target.value - 1);
+document.getElementById("tilt").addEventListener("input", e => {
+  if (gyroOn) return;
+  const v = +e.target.value;
+  tiltG = v * 0.15;
+  frameEl.style.setProperty("--tilt", (v * 6) + "deg");
+});
+shapeSel.addEventListener("change", () => setup(shapeSel.value, sizeSel.value));
+sizeSel.addEventListener("change",  () => setup(shapeSel.value, sizeSel.value));
+palSel.addEventListener("change", () => applyPalette(palSel.value));
+toolSel.addEventListener("change", () => {
+  tool = toolSel.value;
+  swatchEl.classList.toggle("show", tool === "sand");
+});
+document.getElementById("airAmt").addEventListener("change", e => setAirAmount(+e.target.value));
+document.getElementById("autoFlip").addEventListener("change", e => autoMin = +e.target.value);
+let autoMin = 0;
+setInterval(() => {
+  if (autoMin > 0 && !flipping && !paused
+      && performance.now() - lastFlipT > autoMin * 60000) flip();
+}, 2000);
+
+const btnSound = document.getElementById("btnSound");
+btnSound.addEventListener("click", () => {
+  if (!audio) initAudio();
+  if (audio.ac.state === "suspended") audio.ac.resume();
+  soundOn = !soundOn;
+  btnSound.textContent = soundOn ? "🔊 音" : "🔇 音";
+  btnSound.classList.toggle("on", soundOn);
+});
+document.getElementById("btnShot").addEventListener("click", snapshot);
+
+// --- フルスクリーン(鑑賞モード): UIを隠し、マウスを動かすとコントロールが現れる ---
+const docEl = document.documentElement;
+function pseudoFs(on) {
+  document.body.classList.toggle("fs", on);
+  if (!on) document.body.classList.remove("reveal");
+  fitCanvas();
+}
+function toggleFullscreen() {
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    return;
+  }
+  if (document.body.classList.contains("fs")) { pseudoFs(false); return; }
+  const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+  if (req) {
+    // 非対応・拒否環境(埋め込み表示、iPhone Safari 等)は CSS 擬似全画面へ
+    try { Promise.resolve(req.call(docEl)).catch(() => pseudoFs(true)); }
+    catch (_) { pseudoFs(true); }
+  } else pseudoFs(true);
+}
+document.getElementById("btnFs").addEventListener("click", toggleFullscreen);
+function onFsChange() {
+  document.body.classList.toggle("fs",
+    !!(document.fullscreenElement || document.webkitFullscreenElement));
+  document.body.classList.remove("reveal");
+  fitCanvas();
+}
+document.addEventListener("fullscreenchange", onFsChange);
+document.addEventListener("webkitfullscreenchange", onFsChange);
+let revealTimer = 0;
+document.addEventListener("pointermove", () => {
+  if (!document.body.classList.contains("fs")) return;
+  document.body.classList.add("reveal");
+  clearTimeout(revealTimer);
+  revealTimer = setTimeout(() => document.body.classList.remove("reveal"), 2500);
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "f" && e.target.tagName !== "SELECT" && e.target.tagName !== "INPUT")
+    toggleFullscreen();
+  // 擬似全画面は Esc でも解除(ネイティブ全画面の Esc はブラウザが処理)
+  if (e.key === "Escape" && !document.fullscreenElement && !document.webkitFullscreenElement)
+    pseudoFs(false);
+});
+document.getElementById("btnReset").addEventListener("click", () => {
+  init();
+  document.getElementById("airAmt").value = 100;
+  saveState();
+});
+
+// 🎲 おまかせ: 形・サイズ・配色をランダムに選んで新しい一枚を作る
+document.getElementById("btnLucky").addEventListener("click", () => {
+  const shapes = Object.keys(DIMS);
+  const sizes = ["s", "m", "l"];
+  shapeSel.value = shapes[Math.random() * shapes.length | 0];
+  sizeSel.value = sizes[Math.random() * sizes.length | 0];
+  if (Math.random() < 0.5) palSel.value = "random";
+  else {
+    const keys = Object.keys(PALETTES);
+    palSel.value = keys[Math.random() * keys.length | 0];
+  }
+  applyPalette(palSel.value);
+  setup(shapeSel.value, sizeSel.value);
+});
+
+// モバイル: 端末の傾きで流す(対応端末のみ、傾きスライダーは無効化)
+if (window.DeviceOrientationEvent && "ontouchstart" in window) {
+  const enableGyro = async () => {
+    try {
+      if (typeof DeviceOrientationEvent.requestPermission === "function") {
+        if (await DeviceOrientationEvent.requestPermission() !== "granted") return;
+      }
+      gyroOn = true;
+      window.addEventListener("deviceorientation", e => {
+        if (e.gamma != null) tiltG = Math.max(-0.45, Math.min(0.45, e.gamma / 60));
+      });
+    } catch (_) {}
+    cv.removeEventListener("pointerdown", enableGyro);
+  };
+  cv.addEventListener("pointerdown", enableGyro);
+}
+
+// デバッグ用API
+window.sandpic = {
+  ff(n) { for (let s = 0; s < n; s++) step(); render(); },
+  inject(x, y, R = 5) {
+    for (let dy = -R; dy <= R; dy++)
+      for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dy * dy > R * R) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+        if (type[ny * W + nx] === 0) type[ny * W + nx] = 1;
+      }
+  },
+  stats() {
+    let air = 0, sand = 0, yMin = 1e9, yMax = -1;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const t = type[y * W + x];
+        if (t === 1) { air++; if (y < yMin) yMin = y; if (y > yMax) yMax = y; }
+        else if (t >= 2 && t !== WALL) sand++;
+      }
+    return { W, H, air, sand, airYMin: yMin, airYMax: yMax };
+  },
+  dump(x0, y0, w, h) {
+    const rows = [];
+    for (let y = y0; y < y0 + h && y < H; y++) {
+      let s = "";
+      for (let x = x0; x < x0 + w && x < W; x++) {
+        const t = type[y * W + x];
+        s += t === 0 ? "." : t === 1 ? "O" : t === WALL ? "#" : "s";
+      }
+      rows.push(s);
+    }
+    return rows.join("\n");
+  },
+};
+
+// --- 起動: 保存された模様があれば再開 ---
+if (!loadState()) {
+  applyPalette(palSel.value);
+  setup(shapeSel.value, sizeSel.value);
+} else {
+  refreshSwatches();
+}
+tick();
+</script>
+</body>
+</html>
